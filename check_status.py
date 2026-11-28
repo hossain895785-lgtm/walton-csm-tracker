@@ -31,7 +31,8 @@ def fetch_walton_status(sr_no: str) -> dict:
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         page = browser.new_page(viewport={"width": 412, "height": 915})
-        page.goto(URL, wait_until="networkidle", timeout=60000)
+        page.goto(URL, wait_until="domcontentloaded", timeout=60000)
+        page.wait_for_timeout(3000)
 
         # কোনো পপআপ বা ব্যানার থাকলে বন্ধ করার চেষ্টা
         for selector in [
@@ -41,22 +42,30 @@ def fetch_walton_status(sr_no: str) -> dict:
             "[aria-label='Close']",
         ]:
             try:
-                loc = page.locator(selector).first
-                if loc.is_visible(timeout=1500):
-                    loc.click()
+                loc = page.locator(f"{selector}:visible").first
+                if loc.count() > 0:
+                    loc.click(timeout=2000)
+                    page.wait_for_timeout(500)
             except Exception:
                 pass
 
-        # SR No ইনপুট ফিল্ড খুঁজে ভ্যালু বসানো ও Submit করা
-        input_box = page.locator("input[type='text'], input[type='number'], input").first
+        # শুধু দৃশ্যমান (visible) ইনপুট বক্স খুঁজে SR No বসানো
+        visible_inputs = page.locator(
+            "input:visible:not([type='hidden']):not([type='checkbox']):not([type='radio']):not([type='submit']):not([type='button'])"
+        )
+        input_box = visible_inputs.first
+        input_box.wait_for(state="visible", timeout=20000)
+        input_box.click()
         input_box.fill(sr_no)
 
+        # দৃশ্যমান Submit বাটন খুঁজে ক্লিক করা
         submit_btn = page.locator(
-            "button[type='submit'], input[type='submit'], button:has-text('Submit')"
+            "button:visible:has-text('Submit'), input[type='submit']:visible, button[type='submit']:visible"
         ).first
+        submit_btn.wait_for(state="visible", timeout=20000)
         submit_btn.click()
 
-        page.wait_for_timeout(4000)
+        page.wait_for_timeout(5000)
         text = page.inner_text("body")
         browser.close()
 
@@ -71,7 +80,7 @@ def fetch_walton_status(sr_no: str) -> dict:
     model_name = model_match.group(1).strip() if model_match else "WFB-2E0-GDXX-XX"
 
     if not job_status:
-        raise RuntimeError("Could not parse JOB STATUS from page response.")
+        raise RuntimeError(f"Could not parse JOB STATUS from page. Page snippet: {text[:500]}")
 
     return {
         "sr_no": sr_no,
